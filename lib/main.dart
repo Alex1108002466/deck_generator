@@ -32,9 +32,6 @@ String buildDeckLink(
 
 enum GameMode { classic, nulls }
 
-/// custom — настраиваемая генерация, random — полный рандом (без баланса).
-enum GenMode { custom, random }
-
 enum Kind { tank, miniTank, winCon, champion, building, spell, support }
 
 const Map<Kind, String> kindLabels = {
@@ -229,6 +226,7 @@ const List<Kind> configurableKinds = [
   Kind.miniTank,
   Kind.winCon,
   Kind.champion,
+  Kind.support,
 ];
 
 const Map<Kind, String> settingLabels = {
@@ -238,6 +236,7 @@ const Map<Kind, String> settingLabels = {
   Kind.miniTank: 'Мини-танки',
   Kind.winCon: 'Вин-кондишены',
   Kind.champion: 'Чемпионы',
+  Kind.support: 'Поддержка',
 };
 
 /// Чемпионов в колоде не больше двух.
@@ -353,22 +352,17 @@ List<CardInfo>? _buildCustomOnce(
     deck.addAll(kindPool.take(n));
   }
 
-  // Остальные слоты — карты поддержки, затем любые оставшиеся.
-  final support = pool
-      .where((c) => c.kind == Kind.support && !deck.contains(c))
-      .toList()
-    ..shuffle(rnd);
-  for (final c in support) {
+  // Остальные слоты добираем любыми картами. Чемпионы среди них возможны,
+  // пока всего в колоде не больше двух.
+  var champs = deck.where((c) => c.kind == Kind.champion).length;
+  final rest = pool.where((c) => !deck.contains(c)).toList()..shuffle(rnd);
+  for (final c in rest) {
     if (deck.length >= deckSize) break;
+    if (c.kind == Kind.champion) {
+      if (champs >= maxChampions) continue;
+      champs++;
+    }
     deck.add(c);
-  }
-  if (deck.length < deckSize) {
-    // Чемпионов в качестве «добивки» не берём — только то, что выбрал пользователь.
-    final rest = pool
-        .where((c) => !deck.contains(c) && c.kind != Kind.champion)
-        .toList()
-      ..shuffle(rnd);
-    deck.addAll(rest.take(deckSize - deck.length));
   }
 
   return deck.length == deckSize ? deck : null;
@@ -380,6 +374,21 @@ DeckResult generateDeck(
   DeckFilter filter = const DeckFilter(),
 ]) {
   final pool = allCards.where((c) => !filter.banned.contains(c.id)).toList();
+
+  // Если из-за исключённых карт минимум по типу не набрать, говорим об этом,
+  // а не отдаём колоду, нарушающую правила.
+  for (final kind in configurableKinds) {
+    var need = counts[kind] ?? 0;
+    if (kind == Kind.champion && need > maxChampions) need = maxChampions;
+    final have = pool.where((c) => c.kind == kind).length;
+    if (have < need) {
+      return DeckResult.fail(
+        'Не хватает карт типа «${settingLabels[kind]}»: доступно $have, '
+        'а нужно минимум $need. Верните карты из исключённых или уменьшите минимум.',
+      );
+    }
+  }
+
   for (var i = 0; i < maxAttempts; i++) {
     final deck = _buildCustomOnce(counts, pool, rnd);
     if (deck == null) return const DeckResult.fail(_errNoCards);
@@ -388,27 +397,31 @@ DeckResult generateDeck(
   return const DeckResult.fail(_errNoElixir);
 }
 
-DeckResult generateRandomDeck(
-  Random rnd, [
-  DeckFilter filter = const DeckFilter(),
-]) {
-  final pool = allCards.where((c) => !filter.banned.contains(c.id)).toList();
-  for (var i = 0; i < maxAttempts; i++) {
-    final shuffled = pool.toList()..shuffle(rnd);
-    final deck = <CardInfo>[];
-    var champs = 0;
-    for (final c in shuffled) {
-      if (deck.length >= deckSize) break;
-      if (c.kind == Kind.champion) {
-        if (champs >= maxChampions) continue;
-        champs++;
-      }
-      deck.add(c);
-    }
-    if (deck.length < deckSize) return const DeckResult.fail(_errNoCards);
-    if (filter.accepts(deck)) return DeckResult.ok(arrangeSlots(deck, rnd));
+/// Проверка правил колоды: минимумы по типам, не больше двух чемпионов и
+/// только в ячейках 2 и 3 по порядку, нет исключённых карт, средний эликсир
+/// в допустимых пределах.
+bool deckSatisfies(
+  List<CardInfo> deck,
+  Map<Kind, int> counts,
+  DeckFilter filter,
+) {
+  if (deck.length != deckSize) return false;
+  if (deck.map((c) => c.id).toSet().length != deck.length) return false;
+  if (deck.any((c) => filter.banned.contains(c.id))) return false;
+  for (final kind in configurableKinds) {
+    var need = counts[kind] ?? 0;
+    if (kind == Kind.champion && need > maxChampions) need = maxChampions;
+    if (deck.where((c) => c.kind == kind).length < need) return false;
   }
-  return const DeckResult.fail(_errNoElixir);
+  final champSlots = <int>[
+    for (var i = 0; i < deck.length; i++)
+      if (deck[i].kind == Kind.champion) i,
+  ];
+  if (champSlots.length > maxChampions) return false;
+  for (var i = 0; i < champSlots.length; i++) {
+    if (champSlots[i] != championSlots[i]) return false;
+  }
+  return filter.accepts(deck);
 }
 
 class GenerApp extends StatelessWidget {
@@ -445,7 +458,6 @@ class _HomePageState extends State<HomePage> {
   final TextEditingController _searchCtrl = TextEditingController();
 
   GameMode _mode = GameMode.classic;
-  GenMode _gen = GenMode.custom;
   late List<CardInfo> _deck;
 
   RangeValues _elixir = RangeValues(elixirFloor, elixirCeil);
@@ -462,6 +474,7 @@ class _HomePageState extends State<HomePage> {
     Kind.miniTank: 1,
     Kind.winCon: 1,
     Kind.champion: 0,
+    Kind.support: 0,
   };
 
   @override
@@ -536,7 +549,6 @@ class _HomePageState extends State<HomePage> {
       final lo = p.getDouble('elixirLo');
       final hi = p.getDouble('elixirHi');
       final mode = p.getInt('mode');
-      final gen = p.getInt('gen');
 
       final counts = <Kind, int>{};
       for (final k in configurableKinds) {
@@ -567,9 +579,6 @@ class _HomePageState extends State<HomePage> {
         if (mode != null && mode >= 0 && mode < GameMode.values.length) {
           _mode = GameMode.values[mode];
         }
-        if (gen != null && gen >= 0 && gen < GenMode.values.length) {
-          _gen = GenMode.values[gen];
-        }
         if (countsOk) _counts.addAll(counts);
         // Первая колода собрана до загрузки настроек — пересобираем,
         // если в ней оказались исключённые карты.
@@ -596,7 +605,6 @@ class _HomePageState extends State<HomePage> {
       await p.setDouble('elixirLo', _elixir.start);
       await p.setDouble('elixirHi', _elixir.end);
       await p.setInt('mode', _mode.index);
-      await p.setInt('gen', _gen.index);
       for (final k in configurableKinds) {
         await p.setInt('count_${k.name}', _counts[k]!);
       }
@@ -605,9 +613,7 @@ class _HomePageState extends State<HomePage> {
 
   // ------------------------------------------------------------ генерация
 
-  DeckResult _generate() => _gen == GenMode.custom
-      ? generateDeck(_counts, _rnd, _filter)
-      : generateRandomDeck(_rnd, _filter);
+  DeckResult _generate() => generateDeck(_counts, _rnd, _filter);
 
   void _regenerate() {
     final r = _generate();
@@ -630,38 +636,34 @@ class _HomePageState extends State<HomePage> {
     setState(() => _deck = cards);
   }
 
-  /// Долгое нажатие на карту: исключить её и заменить картой того же типа.
-  void _banFromDeck(int index) {
-    final card = _deck[index];
-    final candidates = allCards
-        .where((c) =>
-            c.kind == card.kind &&
-            c.id != card.id &&
-            !_banned.contains(c.id) &&
-            !_deck.contains(c))
-        .toList();
+  /// Долгое нажатие на карту: заменить её любой другой картой так, чтобы
+  /// колода по-прежнему подходила под все настройки. Старая карта не
+  /// исключается и может выпасть снова.
+  void _replaceInDeck(int index) {
+    final old = _deck[index];
+    final filter = _filter;
+    if (!deckSatisfies(_deck, _counts, filter)) {
+      _snack('Колода не подходит под текущие настройки. Нажмите «Сгенерировать».');
+      return;
+    }
+    final candidates = <CardInfo>[];
+    for (final c in allCards) {
+      if (_deck.contains(c)) continue;
+      final next = List.of(_deck)..[index] = c;
+      if (deckSatisfies(next, _counts, filter)) candidates.add(c);
+    }
     if (candidates.isEmpty) {
-      _snack('Для «${card.name}» нет замены, карта осталась в колоде');
+      _snack('Для «${old.name}» нет замены, которая сохранит правила колоды');
       return;
     }
     final replacement = candidates[_rnd.nextInt(candidates.length)];
     final oldDeck = _deck;
-    setState(() {
-      _banned.add(card.id);
-      _deck = List.of(_deck)..[index] = replacement;
-    });
-    _save();
+    setState(() => _deck = List.of(_deck)..[index] = replacement);
     _snack(
-      '«${card.name}» исключена, вместо неё ${replacement.name}',
+      '«${old.name}» заменена на «${replacement.name}»',
       action: SnackBarAction(
         label: 'Отменить',
-        onPressed: () {
-          setState(() {
-            _banned.remove(card.id);
-            _deck = oldDeck;
-          });
-          _save();
-        },
+        onPressed: () => setState(() => _deck = oldDeck),
       ),
     );
   }
@@ -760,8 +762,7 @@ class _HomePageState extends State<HomePage> {
             child: Text(
               'Ползунок покрывает весь диапазон, возможный в игре: '
               'от ${elixirFloor.toStringAsFixed(1)} до '
-              '${elixirCeil.toStringAsFixed(1)}. '
-              'Работает в обоих режимах генерации.',
+              '${elixirCeil.toStringAsFixed(1)}.',
               style: const TextStyle(fontSize: 12),
             ),
           ),
@@ -788,7 +789,7 @@ class _HomePageState extends State<HomePage> {
         title: const Text('Состав колоды'),
         subtitle: Text(
           _total == 0
-              ? 'Ничего не требуется, все слоты — поддержка'
+              ? 'Ничего не требуется, колода из любых карт'
               : 'Минимумы заданы на $_total из $deckSize слотов',
         ),
         children: [
@@ -796,7 +797,7 @@ class _HomePageState extends State<HomePage> {
             padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
             child: Text(
               'Сколько карт каждого типа будет в колоде как минимум. '
-              'Остальные слоты добираются картами поддержки.',
+              'Остальные слоты добираются любыми картами.',
               style: TextStyle(fontSize: 12),
             ),
           ),
@@ -829,7 +830,7 @@ class _HomePageState extends State<HomePage> {
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Text(
-              'Чемпионов не больше 2. Первый чемпион ставится во 2-ю ячейку, '
+              'Чемпионов в колоде не больше 2. Первый ставится во 2-ю ячейку, '
               'второй — в 3-ю.',
               style: TextStyle(fontSize: 12),
             ),
@@ -850,7 +851,7 @@ class _HomePageState extends State<HomePage> {
                 child: _CardTile(
                   card: _deck[i],
                   slot: i + 1,
-                  onLongPress: () => _banFromDeck(i),
+                  onLongPress: () => _replaceInDeck(i),
                 ),
               ),
             ],
@@ -1059,26 +1060,6 @@ class _HomePageState extends State<HomePage> {
                 _save();
               },
             ),
-            const SizedBox(height: 8),
-            SegmentedButton<GenMode>(
-              segments: const [
-                ButtonSegment(
-                  value: GenMode.custom,
-                  icon: Icon(Icons.tune),
-                  label: Text('Настраиваемый'),
-                ),
-                ButtonSegment(
-                  value: GenMode.random,
-                  icon: Icon(Icons.shuffle),
-                  label: Text('Полный рандом'),
-                ),
-              ],
-              selected: {_gen},
-              onSelectionChanged: (s) {
-                setState(() => _gen = s.first);
-                _save();
-              },
-            ),
             const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1095,7 +1076,7 @@ class _HomePageState extends State<HomePage> {
             _deckView(),
             const SizedBox(height: 6),
             const Text(
-              'Долгое нажатие на карту исключает её и ставит другую того же типа.',
+              'Долгое нажатие на карту заменяет её другой, правила колоды сохраняются.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 11, color: Colors.white54),
             ),
@@ -1126,10 +1107,8 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             const SizedBox(height: 16),
-            if (_gen == GenMode.custom) ...[
-              _countsCard(),
-              _gap(),
-            ],
+            _countsCard(),
+            _gap(),
             _elixirCard(),
             _gap(),
             _bannedCard(),
