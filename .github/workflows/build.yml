@@ -1,0 +1,53 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      # Свежая папка android/ от установленной версии Flutter.
+      # Генерируем во временную папку и копируем только android/,
+      # чтобы старые и новые файлы Gradle никогда не смешивались.
+      - name: Generate Android project
+        run: |
+          rm -rf android
+          flutter create --platforms=android --project-name gener --org com.example /tmp/gener_tmp
+          cp -r /tmp/gener_tmp/android ./android
+          sed -i 's/android:label="gener"/android:label="Генератор"/' android/app/src/main/AndroidManifest.xml
+          # Разрешение на интернет (нужно для загрузки картинок карт)
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
+
+      # Иконка приложения
+      # Иконка необязательна: без папки icons/ будет стандартная иконка Flutter.
+      - name: Install launcher icon
+        run: |
+          if [ -d icons/android-res ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi*
+            cp -r icons/android-res/* android/app/src/main/res/
+          fi
+
+      - run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
