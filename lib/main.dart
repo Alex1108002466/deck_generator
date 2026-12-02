@@ -232,20 +232,22 @@ const List<Kind> configurableKinds = [
 ];
 
 const Map<Kind, String> settingLabels = {
-  Kind.building: 'Количество зданий',
-  Kind.spell: 'Количество заклинаний',
-  Kind.tank: 'Количество танков',
-  Kind.miniTank: 'Количество мини-танков',
-  Kind.winCon: 'Количество вин-кондишенов',
-  Kind.champion: 'Количество чемпионов',
+  Kind.building: 'Здания',
+  Kind.spell: 'Заклинания',
+  Kind.tank: 'Танки',
+  Kind.miniTank: 'Мини-танки',
+  Kind.winCon: 'Вин-кондишены',
+  Kind.champion: 'Чемпионы',
 };
 
-/// Чемпионы могут стоять только во 2-й и 3-й ячейках (индексы 1 и 2),
-/// поэтому в колоде их не больше двух.
+/// Чемпионов в колоде не больше двух.
 const int maxChampions = 2;
+
+/// Чемпионы стоят только в ячейках 2 и 3 (индексы 1 и 2): первый чемпион
+/// всегда попадает во 2-ю ячейку, второй — в 3-ю.
 const List<int> championSlots = [1, 2];
 
-/// Расставляет карты по ячейкам: чемпионы — только в ячейки 2 и 3,
+/// Расставляет карты по ячейкам: чемпионы — по порядку в ячейки 2 и 3,
 /// остальные карты — в оставшиеся места в случайном порядке.
 List<CardInfo> arrangeSlots(List<CardInfo> cards, Random rnd) {
   final champs = cards.where((c) => c.kind == Kind.champion).toList()
@@ -255,9 +257,8 @@ List<CardInfo> arrangeSlots(List<CardInfo> cards, Random rnd) {
   assert(champs.length <= championSlots.length);
 
   final slots = List<CardInfo?>.filled(cards.length, null);
-  final free = List<int>.from(championSlots)..shuffle(rnd);
   for (var i = 0; i < champs.length; i++) {
-    slots[free[i]] = champs[i];
+    slots[championSlots[i]] = champs[i];
   }
   var o = 0;
   for (var i = 0; i < slots.length; i++) {
@@ -271,9 +272,26 @@ final Map<int, CardInfo> cardsById = {for (final c in allCards) c.id: c};
 final List<CardInfo> cardsByName = [...allCards]
   ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-/// Крайние положения ползунка эликсира означают «без ограничения».
-const double elixirLow = 2.0;
-const double elixirHigh = 5.0;
+final List<int> _paidCosts = allCards
+    .where((c) => c.elixir > 0)
+    .map((c) => c.elixir)
+    .toList()
+  ..sort();
+
+/// Самый дешёвый возможный средний эликсир колоды из 8 карт (округлён вниз
+/// до десятых) и самый дорогой (округлён вверх). Считаются по всем картам
+/// приложения, поэтому новые карты расширяют диапазон сами.
+final double elixirFloor =
+    (_paidCosts.take(deckSize).fold<int>(0, (a, b) => a + b) / deckSize * 10)
+            .floor() /
+        10;
+final double elixirCeil = (_paidCosts.reversed
+                .take(deckSize)
+                .fold<int>(0, (a, b) => a + b) /
+            deckSize *
+            10)
+        .ceil() /
+    10;
 
 /// Сколько раз пробуем собрать колоду под выбранный эликсир.
 const int maxAttempts = 4000;
@@ -297,22 +315,21 @@ class DeckResult {
         error = e;
 }
 
-/// Исключённые карты и допустимый средний эликсир.
+/// Исключённые карты и допустимый средний эликсир. Значения по умолчанию
+/// (0 и 99) означают «без ограничений».
 class DeckFilter {
   final Set<int> banned;
   final double minAvg;
   final double maxAvg;
   const DeckFilter({
     this.banned = const {},
-    this.minAvg = elixirLow,
-    this.maxAvg = elixirHigh,
+    this.minAvg = 0.0,
+    this.maxAvg = 99.0,
   });
 
   bool accepts(List<CardInfo> deck) {
     final avg = averageElixir(deck);
-    if (minAvg > elixirLow && avg < minAvg - 0.001) return false;
-    if (maxAvg < elixirHigh && avg > maxAvg + 0.001) return false;
-    return true;
+    return avg >= minAvg - 0.001 && avg <= maxAvg + 0.001;
   }
 }
 
@@ -431,7 +448,7 @@ class _HomePageState extends State<HomePage> {
   GenMode _gen = GenMode.custom;
   late List<CardInfo> _deck;
 
-  RangeValues _elixir = const RangeValues(elixirLow, elixirHigh);
+  RangeValues _elixir = RangeValues(elixirFloor, elixirCeil);
   final Set<int> _banned = {};
   final List<List<int>> _history = [];
   String _nullsPlayerId = defaultNullsId;
@@ -469,20 +486,25 @@ class _HomePageState extends State<HomePage> {
 
   double _round1(double v) => (v * 10).round() / 10;
 
-  DeckFilter get _filter => DeckFilter(
-        banned: _banned,
-        minAvg: _round1(_elixir.start),
-        maxAvg: _round1(_elixir.end),
-      );
-
-  String get _elixirLabel {
+  /// Крайние положения ползунка передаём как «без ограничений».
+  DeckFilter get _filter {
     final lo = _round1(_elixir.start);
     final hi = _round1(_elixir.end);
-    final loOpen = lo <= elixirLow;
-    final hiOpen = hi >= elixirHigh;
-    if (loOpen && hiOpen) return 'Без ограничения';
-    if (loOpen) return 'До ${hi.toStringAsFixed(1)}';
-    if (hiOpen) return 'От ${lo.toStringAsFixed(1)}';
+    return DeckFilter(
+      banned: _banned,
+      minAvg: lo <= elixirFloor + 0.001 ? 0.0 : lo,
+      maxAvg: hi >= elixirCeil - 0.001 ? 99.0 : hi,
+    );
+  }
+
+  bool get _elixirIsFull =>
+      _round1(_elixir.start) <= elixirFloor + 0.001 &&
+      _round1(_elixir.end) >= elixirCeil - 0.001;
+
+  String get _elixirLabel {
+    if (_elixirIsFull) return 'Без ограничений';
+    final lo = _round1(_elixir.start);
+    final hi = _round1(_elixir.end);
     return 'От ${lo.toStringAsFixed(1)} до ${hi.toStringAsFixed(1)}';
   }
 
@@ -511,8 +533,8 @@ class _HomePageState extends State<HomePage> {
           .take(_historyLimit)
           .toList();
       final id = p.getString('nullsId');
-      final lo = p.getDouble('elixirMin');
-      final hi = p.getDouble('elixirMax');
+      final lo = p.getDouble('elixirLo');
+      final hi = p.getDouble('elixirHi');
       final mode = p.getInt('mode');
       final gen = p.getInt('gen');
 
@@ -538,8 +560,8 @@ class _HomePageState extends State<HomePage> {
         }
         if (lo != null && hi != null && lo <= hi) {
           _elixir = RangeValues(
-            lo.clamp(elixirLow, elixirHigh).toDouble(),
-            hi.clamp(elixirLow, elixirHigh).toDouble(),
+            lo.clamp(elixirFloor, elixirCeil).toDouble(),
+            hi.clamp(elixirFloor, elixirCeil).toDouble(),
           );
         }
         if (mode != null && mode >= 0 && mode < GameMode.values.length) {
@@ -571,8 +593,8 @@ class _HomePageState extends State<HomePage> {
         _history.map((ids) => ids.join(',')).toList(),
       );
       await p.setString('nullsId', _nullsPlayerId);
-      await p.setDouble('elixirMin', _elixir.start);
-      await p.setDouble('elixirMax', _elixir.end);
+      await p.setDouble('elixirLo', _elixir.start);
+      await p.setDouble('elixirHi', _elixir.end);
       await p.setInt('mode', _mode.index);
       await p.setInt('gen', _gen.index);
       for (final k in configurableKinds) {
@@ -696,7 +718,22 @@ class _HomePageState extends State<HomePage> {
 
   Widget _gap([double h = 12]) => SizedBox(height: h);
 
+  void _resetElixir() {
+    setState(() => _elixir = RangeValues(elixirFloor, elixirCeil));
+    _save();
+  }
+
+  void _resetCounts() {
+    setState(() {
+      for (final k in configurableKinds) {
+        _counts[k] = 0;
+      }
+    });
+    _save();
+  }
+
   Widget _elixirCard() {
+    final divisions = ((elixirCeil - elixirFloor) * 10).round();
     return Card(
       child: ExpansionTile(
         leading: const Icon(Icons.water_drop),
@@ -707,9 +744,9 @@ class _HomePageState extends State<HomePage> {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: RangeSlider(
               values: _elixir,
-              min: elixirLow,
-              max: elixirHigh,
-              divisions: 30,
+              min: elixirFloor,
+              max: elixirCeil,
+              divisions: divisions,
               labels: RangeLabels(
                 _elixir.start.toStringAsFixed(1),
                 _elixir.end.toStringAsFixed(1),
@@ -718,16 +755,140 @@ class _HomePageState extends State<HomePage> {
               onChangeEnd: (_) => _save(),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: Text(
+              'Ползунок покрывает весь диапазон, возможный в игре: '
+              'от ${elixirFloor.toStringAsFixed(1)} до '
+              '${elixirCeil.toStringAsFixed(1)}. '
+              'Работает в обоих режимах генерации.',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: TextButton.icon(
+                onPressed: _elixirIsFull ? null : _resetElixir,
+                icon: const Icon(Icons.all_inclusive),
+                label: const Text('Без ограничений'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _countsCard() {
+    return Card(
+      child: ExpansionTile(
+        leading: const Icon(Icons.tune),
+        title: const Text('Состав колоды'),
+        subtitle: Text(
+          _total == 0
+              ? 'Ничего не требуется, все слоты — поддержка'
+              : 'Минимумы заданы на $_total из $deckSize слотов',
+        ),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              'Сколько карт каждого типа будет в колоде как минимум. '
+              'Остальные слоты добираются картами поддержки.',
+              style: TextStyle(fontSize: 12),
+            ),
+          ),
+          for (final kind in configurableKinds)
+            _CountRow(
+              label: settingLabels[kind]!,
+              value: _counts[kind]!,
+              canAdd: _total < deckSize &&
+                  (kind != Kind.champion || _counts[kind]! < maxChampions),
+              onAdd: () {
+                setState(() => _counts[kind] = _counts[kind]! + 1);
+                _save();
+              },
+              onRemove: () {
+                setState(() => _counts[kind] = _counts[kind]! - 1);
+                _save();
+              },
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+              child: TextButton.icon(
+                onPressed: _total == 0 ? null : _resetCounts,
+                icon: const Icon(Icons.restart_alt),
+                label: const Text('Сбросить всё в 0'),
+              ),
+            ),
+          ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Text(
-              'Крайние положения ползунка (2.0 и 5.0) значат «без ограничения». '
-              'Работает в обоих режимах генерации.',
+              'Чемпионов не больше 2. Первый чемпион ставится во 2-ю ячейку, '
+              'второй — в 3-ю.',
               style: TextStyle(fontSize: 12),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// Колода как в игре: два ряда по четыре карты.
+  Widget _deckView() {
+    Widget row(int from) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = from; i < from + 4; i++) ...[
+              if (i > from) const SizedBox(width: 6),
+              Expanded(
+                child: _CardTile(
+                  card: _deck[i],
+                  slot: i + 1,
+                  onLongPress: () => _banFromDeck(i),
+                ),
+              ),
+            ],
+          ],
+        );
+    return Column(
+      children: [
+        row(0),
+        const SizedBox(height: 8),
+        row(4),
+        const SizedBox(height: 10),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            for (final k in Kind.values)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: kindColors[k],
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    kindLabels[k]!,
+                    style: const TextStyle(fontSize: 11, color: Colors.white70),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -931,22 +1092,7 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
             const SizedBox(height: 12),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 1.9,
-              children: [
-                for (var i = 0; i < _deck.length; i++)
-                  _CardTile(
-                    card: _deck[i],
-                    slot: i + 1,
-                    onLongPress: () => _banFromDeck(i),
-                  ),
-              ],
-            ),
+            _deckView(),
             const SizedBox(height: 6),
             const Text(
               'Долгое нажатие на карту исключает её и ставит другую того же типа.',
@@ -981,38 +1127,7 @@ class _HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 16),
             if (_gen == GenMode.custom) ...[
-              Card(
-                child: ExpansionTile(
-                  leading: const Icon(Icons.tune),
-                  title: const Text('Настройки'),
-                  subtitle: Text('Выбрано слотов: $_total из $deckSize'),
-                  children: [
-                    for (final kind in configurableKinds)
-                      _CountRow(
-                        label: settingLabels[kind]!,
-                        value: _counts[kind]!,
-                        canAdd: _total < deckSize &&
-                            (kind != Kind.champion ||
-                                _counts[kind]! < maxChampions),
-                        onAdd: () {
-                          setState(() => _counts[kind] = _counts[kind]! + 1);
-                          _save();
-                        },
-                        onRemove: () {
-                          setState(() => _counts[kind] = _counts[kind]! - 1);
-                          _save();
-                        },
-                      ),
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
-                      child: Text(
-                        'Свободные слоты заполняются картами поддержки.\nЧемпионов не больше 2, они ставятся только в ячейки 2 и 3.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              _countsCard(),
               _gap(),
             ],
             _elixirCard(),
@@ -1050,32 +1165,33 @@ class _CardTile extends StatelessWidget {
     return GestureDetector(
       onLongPress: onLongPress,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+        padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
           color: color,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
         ),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 50,
+            AspectRatio(
+              aspectRatio: 0.83,
               child: Stack(
-                alignment: Alignment.center,
+                fit: StackFit.expand,
                 children: [
                   Image.network(
                     cardImageUrl(card),
                     fit: BoxFit.contain,
-                    errorBuilder: (context, error, stack) => const Icon(
-                      Icons.style,
-                      color: Colors.black38,
-                      size: 32,
+                    errorBuilder: (context, error, stack) => const Center(
+                      child: Icon(Icons.style, color: Colors.black38, size: 32),
                     ),
                     loadingBuilder: (context, child, progress) {
                       if (progress == null) return child;
-                      return const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                      return const Center(
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
                       );
                     },
                   ),
@@ -1084,32 +1200,37 @@ class _CardTile extends StatelessWidget {
                     top: 0,
                     child: _ElixirBadge(elixir: card.elixir),
                   ),
+                  Positioned(
+                    right: 2,
+                    bottom: 0,
+                    child: Text(
+                      '$slot',
+                      style: const TextStyle(
+                        color: Colors.black54,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    card.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.black87,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
+            const SizedBox(height: 2),
+            SizedBox(
+              height: 26,
+              child: Center(
+                child: Text(
+                  card.name,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.black87,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 10,
+                    height: 1.1,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$slot • ${kindLabels[card.kind]!}',
-                    style:
-                        const TextStyle(color: Colors.black54, fontSize: 11),
-                  ),
-                ],
+                ),
               ),
             ),
           ],
@@ -1165,6 +1286,13 @@ class _CountRow extends StatelessWidget {
     return ListTile(
       dense: true,
       title: Text(label),
+      subtitle: Text(
+        value == 0 ? 'не обязательно' : 'минимум $value в колоде',
+        style: TextStyle(
+          fontSize: 12,
+          color: value == 0 ? Colors.white38 : Colors.white70,
+        ),
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
