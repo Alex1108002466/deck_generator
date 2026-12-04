@@ -1418,8 +1418,8 @@ class _CardTile extends StatelessWidget {
                     ),
                   ),
                   Positioned(
-                    left: -8,
-                    top: -8,
+                    left: -9,
+                    top: -9,
                     child: _ElixirBadge(elixir: card.elixir),
                   ),
                 ],
