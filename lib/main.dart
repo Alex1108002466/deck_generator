@@ -1398,6 +1398,8 @@ class _CardTile extends StatelessWidget {
               aspectRatio: 0.83,
               child: Stack(
                 fit: StackFit.expand,
+                // Капля чуть выходит за картинку к углу плитки.
+                clipBehavior: Clip.none,
                 children: [
                   Image.asset(
                     cardAssetPath(card),
@@ -1416,8 +1418,8 @@ class _CardTile extends StatelessWidget {
                     ),
                   ),
                   Positioned(
-                    left: 0,
-                    top: 0,
+                    left: -3,
+                    top: -3,
                     child: _ElixirBadge(elixir: card.elixir),
                   ),
                 ],
@@ -1458,13 +1460,13 @@ class _ElixirBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = elixir > 0 ? '$elixir' : '?';
     const base = TextStyle(
-      fontSize: 15,
+      fontSize: 13,
       fontWeight: FontWeight.w900,
       height: 1,
     );
     return SizedBox(
-      width: 26,
-      height: 32,
+      width: 23,
+      height: 28,
       child: CustomPaint(
         painter: _DropPainter(),
         child: Align(
