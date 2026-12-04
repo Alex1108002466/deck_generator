@@ -157,10 +157,14 @@ class DeckResult {
 /// в каком его показывает игра (округлённый до десятых).
 class DeckFilter {
   final Set<int> banned;
+
+  /// Обязательные карты: они всегда попадают в колоду.
+  final Set<int> must;
   final double minAvg;
   final double maxAvg;
   const DeckFilter({
     this.banned = const {},
+    this.must = const {},
     this.minAvg = 0.0,
     this.maxAvg = 99.0,
   });
@@ -186,6 +190,13 @@ String _errNoCards() => tr(
       'Too many cards are excluded to build a deck.',
     );
 
+String _errRequired() => tr(
+      'Обязательные карты не получается совместить с остальными настройками '
+          '(например, больше двух чемпионов, слишком много карт или не тот средний эликсир).',
+      'The required cards cannot be combined with the other settings '
+          '(for example, more than two champions, too many cards or the wrong average elixir).',
+    );
+
 String _errNoElixir() => tr(
       'Колоды с таким средним эликсиром и таким составом не нашлось. '
           'Расширьте диапазон, сбросьте минимумы в 0 или верните исключённые карты.',
@@ -206,6 +217,7 @@ class DeckSampler {
   final List<CardInfo> _cards = [];
   final List<int> _need = [];
   final List<bool> _last = [];
+  final List<bool> _must = [];
   bool _impossible = false;
   late final int _sums;
   late final int _zeros;
@@ -232,6 +244,7 @@ class DeckSampler {
         _cards.add(inKind[k]);
         _need.add(need);
         _last.add(k == inKind.length - 1);
+        _must.add(filter.must.contains(inKind[k].id));
       }
     }
     for (final c in pool) {
@@ -266,7 +279,10 @@ class DeckSampler {
             for (var c = 0; c <= maxC; c++) {
               var total = 0.0;
               final skipC = _nextCounter(i, c, false);
-              if (skipC >= 0) total += _ways[_ix(i + 1, j, s, z, skipC)];
+              // Обязательную карту пропустить нельзя.
+              if (skipC >= 0 && !_must[i]) {
+                total += _ways[_ix(i + 1, j, s, z, skipC)];
+              }
               if (j < deckSize) {
                 final ns = s + cost;
                 final nz = z + (cost == 0 ? 1 : 0);
@@ -320,7 +336,9 @@ class DeckSampler {
     var c = 0;
     for (var i = 0; i < _cards.length; i++) {
       final skipC = _nextCounter(i, c, false);
-      final skipW = skipC >= 0 ? _ways[_ix(i + 1, j, s, z, skipC)] : 0.0;
+      final skipW = (skipC >= 0 && !_must[i])
+          ? _ways[_ix(i + 1, j, s, z, skipC)]
+          : 0.0;
       var takeW = 0.0;
       var takeC = -1;
       var ns = s;
@@ -361,7 +379,9 @@ DeckSampler _samplerFor(
   DeckFilter filter,
 ) {
   final key = '${configurableKinds.map((k) => counts[k] ?? 0).join(',')}|'
-      '${pool.map((c) => c.id).join(',')}|${filter.minAvg}|${filter.maxAvg}';
+      '${pool.map((c) => c.id).join(',')}|'
+      '${(filter.must.toList()..sort()).join(',')}|'
+      '${filter.minAvg}|${filter.maxAvg}';
   final cached = _cachedSampler;
   if (cached != null && _cachedKey == key) return cached;
   final sampler = DeckSampler(counts, pool, filter);
@@ -394,16 +414,23 @@ DeckResult generateDeck(
     }
   }
 
+  // Обязательная карта не должна быть среди исключённых.
+  final poolIds = pool.map((c) => c.id).toSet();
+  if (filter.must.any((id) => !poolIds.contains(id))) {
+    return DeckResult.fail(_errRequired());
+  }
+
   final deck = _samplerFor(counts, pool, filter).sample(rnd);
   if (deck != null) return DeckResult.ok(arrangeSlots(deck, rnd));
 
   // Не вышло: из-за эликсира или из-за самого состава?
   if (filter.limitsElixir) {
-    final free = DeckFilter(banned: filter.banned);
+    final free = DeckFilter(banned: filter.banned, must: filter.must);
     if (_samplerFor(counts, pool, free).sample(rnd) != null) {
       return DeckResult.fail(_errNoElixir());
     }
   }
+  if (filter.must.isNotEmpty) return DeckResult.fail(_errRequired());
   return DeckResult.fail(_errNoCards());
 }
 
@@ -418,6 +445,8 @@ bool deckSatisfies(
   if (deck.length != deckSize) return false;
   if (deck.map((c) => c.id).toSet().length != deck.length) return false;
   if (deck.any((c) => filter.banned.contains(c.id))) return false;
+  final ids = deck.map((c) => c.id).toSet();
+  if (filter.must.any((id) => !ids.contains(id))) return false;
   for (final kind in configurableKinds) {
     var need = counts[kind] ?? 0;
     if (kind == Kind.champion && need > maxChampions) need = maxChampions;
@@ -469,15 +498,18 @@ class _HomePageState extends State<HomePage> {
   final TextEditingController _idCtrl =
       TextEditingController(text: defaultNullsId);
   final TextEditingController _searchCtrl = TextEditingController();
+  final TextEditingController _requiredCtrl = TextEditingController();
 
   GameMode _mode = GameMode.classic;
   late List<CardInfo> _deck;
 
   RangeValues _elixir = RangeValues(elixirFloor, elixirCeil);
   final Set<int> _banned = {};
+  final Set<int> _required = {};
   final List<List<int>> _history = [];
   String _nullsPlayerId = defaultNullsId;
   String _query = '';
+  String _requiredQuery = '';
   SharedPreferences? _prefs;
 
   final Map<Kind, int> _counts = {
@@ -501,6 +533,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _idCtrl.dispose();
     _searchCtrl.dispose();
+    _requiredCtrl.dispose();
     super.dispose();
   }
 
@@ -518,6 +551,7 @@ class _HomePageState extends State<HomePage> {
     final hi = _round1(_elixir.end);
     return DeckFilter(
       banned: _banned,
+      must: _required,
       minAvg: lo <= elixirFloor + 0.001 ? 0.0 : lo,
       maxAvg: hi >= elixirCeil - 0.001 ? 99.0 : hi,
     );
@@ -553,6 +587,12 @@ class _HomePageState extends State<HomePage> {
           .whereType<int>()
           .where(cardsById.containsKey)
           .toList();
+      final savedRequired = (p.getStringList('required') ?? const <String>[])
+          .map(int.tryParse)
+          .whereType<int>()
+          .where((id) => cardsById.containsKey(id) && !banned.contains(id))
+          .take(deckSize)
+          .toList();
       final history = (p.getStringList('history') ?? const <String>[])
           .map(_parseIds)
           .whereType<List<int>>()
@@ -578,6 +618,9 @@ class _HomePageState extends State<HomePage> {
         _banned
           ..clear()
           ..addAll(banned);
+        _required
+          ..clear()
+          ..addAll(savedRequired);
         _history
           ..clear()
           ..addAll(history);
@@ -612,6 +655,7 @@ class _HomePageState extends State<HomePage> {
     if (p == null) return;
     try {
       await p.setStringList('banned', _banned.map((e) => '$e').toList());
+      await p.setStringList('required', _required.map((e) => '$e').toList());
       await p.setStringList(
         'history',
         _history.map((ids) => ids.join(',')).toList(),
@@ -667,6 +711,15 @@ class _HomePageState extends State<HomePage> {
       );
       return;
     }
+    if (_required.contains(old.id)) {
+      _snack(
+        tr(
+          '«${old.displayName}» обязательная карта, её нельзя заменить',
+          '"${old.displayName}" is a required card and cannot be swapped',
+        ),
+      );
+      return;
+    }
     final candidates = <CardInfo>[];
     for (final c in allCards) {
       if (_deck.contains(c)) continue;
@@ -699,13 +752,43 @@ class _HomePageState extends State<HomePage> {
 
   void _toggleBan(CardInfo c) {
     setState(() {
-      if (!_banned.remove(c.id)) _banned.add(c.id);
+      if (!_banned.remove(c.id)) {
+        _banned.add(c.id);
+        // Исключённая карта не может быть обязательной.
+        _required.remove(c.id);
+      }
     });
     _save();
   }
 
   void _clearBans() {
     setState(_banned.clear);
+    _save();
+  }
+
+  /// Можно ли сейчас отметить карту обязательной: она не исключена, всего
+  /// обязательных не больше 8, чемпионов среди них не больше двух.
+  bool _canRequire(CardInfo c) {
+    if (_required.contains(c.id)) return true;
+    if (_banned.contains(c.id)) return false;
+    if (_required.length >= deckSize) return false;
+    if (c.kind == Kind.champion) {
+      final champs = _required.where((id) => cardsById[id]?.kind == Kind.champion).length;
+      if (champs >= maxChampions) return false;
+    }
+    return true;
+  }
+
+  void _toggleRequired(CardInfo c) {
+    if (!_canRequire(c)) return;
+    setState(() {
+      if (!_required.remove(c.id)) _required.add(c.id);
+    });
+    _save();
+  }
+
+  void _clearRequired() {
+    setState(_required.clear);
     _save();
   }
 
@@ -1023,15 +1106,83 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: TextButton(
+                onPressed: _banned.isEmpty ? null : _clearBans,
+                child: Text(tr('Вернуть все', 'Restore all')),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _requiredCard() {
+    final q = _requiredQuery;
+    final shown = cardsSortedByName()
+        .where((c) =>
+            q.isEmpty ||
+            c.displayName.toLowerCase().contains(q) ||
+            c.name.toLowerCase().contains(q))
+        .toList();
+    return Card(
+      child: ExpansionTile(
+        leading: const Icon(Icons.push_pin),
+        title: Text(tr('Обязательные карты', 'Required cards')),
+        subtitle: Text(
+          _required.isEmpty
+              ? tr('Не заданы', 'None set')
+              : tr('Выбрано: ${_required.length} из $deckSize',
+                  'Selected: ${_required.length} of $deckSize'),
+        ),
+        children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Row(
-              children: [
-                TextButton(
-                  onPressed: _banned.isEmpty ? null : _clearBans,
-                  child: Text(tr('Вернуть все', 'Restore all')),
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              controller: _requiredCtrl,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: tr('Поиск карты', 'Search cards'),
+                isDense: true,
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (v) =>
+                  setState(() => _requiredQuery = v.trim().toLowerCase()),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 6,
+                children: [
+                  for (final c in shown)
+                    FilterChip(
+                      label: Text(c.displayName),
+                      selected: _required.contains(c.id),
+                      showCheckmark: false,
+                      selectedColor: Colors.green.shade800,
+                      onSelected: _canRequire(c)
+                          ? (_) => _toggleRequired(c)
+                          : null,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: TextButton(
+                onPressed: _required.isEmpty ? null : _clearRequired,
+                child: Text(tr('Снять все', 'Clear all')),
+              ),
             ),
           ),
         ],
@@ -1199,6 +1350,8 @@ class _HomePageState extends State<HomePage> {
             _elixirCard(),
             _gap(),
             _bannedCard(),
+            _gap(),
+            _requiredCard(),
             _gap(),
             _historyCard(),
             if (_mode == GameMode.nulls) ...[
