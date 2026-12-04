@@ -1450,8 +1450,12 @@ class _CardTile extends StatelessWidget {
   }
 }
 
-/// Капля эликсира, как в игре: розово-фиолетовая капля с тёмным контуром,
-/// бликом и белой цифрой. У карт с переменной ценой (Mirror) вместо цифры «?».
+/// Картинка капли эликсира (прозрачный фон, обрезана по краям капли).
+/// Если файла нет, рисуется похожая капля кодом (_DropPainter).
+const String elixirDropAsset = 'assets/others/elixir.png';
+
+/// Капля эликсира с ценой карты. У карт с переменной ценой (Mirror) вместо
+/// цифры «?».
 class _ElixirBadge extends StatelessWidget {
   final int elixir;
   const _ElixirBadge({required this.elixir});
@@ -1466,28 +1470,37 @@ class _ElixirBadge extends StatelessWidget {
     );
     return SizedBox(
       width: 23,
-      height: 28,
-      child: CustomPaint(
-        painter: _DropPainter(),
-        child: Align(
-          alignment: const Alignment(0, 0.38),
-          child: Stack(
-            children: [
-              // Тёмная обводка цифры, как на каплях в игре.
-              Text(
-                label,
-                style: base.copyWith(
-                  foreground: Paint()
-                    ..style = PaintingStyle.stroke
-                    ..strokeWidth = 3
-                    ..strokeJoin = StrokeJoin.round
-                    ..color = const Color(0xFF3B0764),
-                ),
-              ),
-              Text(label, style: base.copyWith(color: Colors.white)),
-            ],
+      height: 29,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            elixirDropAsset,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stack) =>
+                CustomPaint(painter: _DropPainter()),
           ),
-        ),
+          // Цифра в круглой части капли.
+          Align(
+            alignment: const Alignment(0, 0.25),
+            child: Stack(
+              children: [
+                // Тёмная обводка цифры, как на каплях в игре.
+                Text(
+                  label,
+                  style: base.copyWith(
+                    foreground: Paint()
+                      ..style = PaintingStyle.stroke
+                      ..strokeWidth = 3
+                      ..strokeJoin = StrokeJoin.round
+                      ..color = const Color(0xFF3B0764),
+                  ),
+                ),
+                Text(label, style: base.copyWith(color: Colors.white)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
