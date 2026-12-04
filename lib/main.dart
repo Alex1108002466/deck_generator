@@ -1464,13 +1464,13 @@ class _ElixirBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = elixir > 0 ? '$elixir' : '?';
     const base = TextStyle(
-      fontSize: 18,
+      fontSize: 15,
       fontWeight: FontWeight.w900,
       height: 1,
     );
     return SizedBox(
-      width: 32,
-      height: 40,
+      width: 40,
+      height: 48,
       child: Stack(
         fit: StackFit.expand,
         children: [
