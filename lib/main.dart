@@ -1,9 +1,13 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import 'cards.dart';
+import 'lang.dart';
 
 void main() => runApp(const GenerApp());
 
@@ -18,6 +22,8 @@ const String nullsLinkBase =
 const String nullsTt = '159000000';
 const String defaultNullsId = 'UYCC2V0V8';
 
+enum GameMode { classic, nulls }
+
 String buildDeckLink(
   GameMode mode,
   List<CardInfo> deck, {
@@ -30,195 +36,12 @@ String buildDeckLink(
   return '$nullsLinkBase$ids&slots=$slots&tt=$nullsTt$idPart';
 }
 
-enum GameMode { classic, nulls }
-
-enum Kind { tank, miniTank, winCon, champion, building, spell, support }
-
-const Map<Kind, String> kindLabels = {
-  Kind.tank: 'Танк',
-  Kind.miniTank: 'Мини-танк',
-  Kind.winCon: 'Вин-кондишен',
-  Kind.champion: 'Чемпион',
-  Kind.building: 'Здание',
-  Kind.spell: 'Заклинание',
-  Kind.support: 'Поддержка',
-};
-
-final Map<Kind, Color> kindColors = {
-  Kind.tank: Colors.brown.shade200,
-  Kind.miniTank: Colors.orange.shade200,
-  Kind.winCon: Colors.red.shade200,
-  Kind.champion: Colors.amber.shade300,
-  Kind.building: Colors.blueGrey.shade200,
-  Kind.spell: Colors.purple.shade200,
-  Kind.support: Colors.green.shade200,
-};
-
-class CardInfo {
-  final String name;
-  final int id;
-  final Kind kind;
-
-  /// Стоимость в эликсире (0 — переменная, как у Mirror).
-  final int elixir;
-
-  /// Ключ для картинки (имя файла без .png).
-  final String key;
-
-  const CardInfo(this.name, this.id, this.kind, this.elixir, this.key);
-}
-
-// Картинки карт подгружаются из интернета. Если адрес изменится или
-// картинка не загрузится, вместо неё показывается значок.
-// Если хотите хранить картинки внутри приложения — положите их в assets/.
-const String cardImageBase =
-    'https://cdns3.royaleapi.com/static/img/cards/v11-a8e42334/';
-
-String cardImageUrl(CardInfo c) => '$cardImageBase${c.key}.png';
-
-const List<CardInfo> allCards = [
-  // Танки
-  CardInfo('Giant', 26000003, Kind.tank, 5, 'giant'),
-  CardInfo('P.E.K.K.A', 26000004, Kind.tank, 7, 'pekka'),
-  CardInfo('Golem', 26000009, Kind.tank, 8, 'golem'),
-  CardInfo('Giant Skeleton', 26000020, Kind.tank, 6, 'giant-skeleton'),
-  CardInfo('Lava Hound', 26000029, Kind.tank, 7, 'lava-hound'),
-  CardInfo('Goblin Giant', 26000060, Kind.tank, 6, 'goblin-giant'),
-  CardInfo('Electro Giant', 26000085, Kind.tank, 7, 'electro-giant'),
-  // Мини-танки
-  CardInfo('Knight', 26000000, Kind.miniTank, 3, 'knight'),
-  CardInfo('Valkyrie', 26000011, Kind.miniTank, 4, 'valkyrie'),
-  CardInfo('Prince', 26000016, Kind.miniTank, 5, 'prince'),
-  CardInfo('Mini P.E.K.K.A', 26000018, Kind.miniTank, 4, 'mini-pekka'),
-  CardInfo('Dark Prince', 26000027, Kind.miniTank, 4, 'dark-prince'),
-  CardInfo('Bowler', 26000034, Kind.miniTank, 5, 'bowler'),
-  CardInfo('Lumberjack', 26000035, Kind.miniTank, 4, 'lumberjack'),
-  CardInfo('Ice Golem', 26000038, Kind.miniTank, 2, 'ice-golem'),
-  CardInfo('Bandit', 26000046, Kind.miniTank, 3, 'bandit'),
-  CardInfo('Royal Ghost', 26000050, Kind.miniTank, 3, 'royal-ghost'),
-  CardInfo('Mega Knight', 26000055, Kind.miniTank, 7, 'mega-knight'),
-  CardInfo('Fisherman', 26000061, Kind.miniTank, 3, 'fisherman'),
-  CardInfo('Elixir Golem', 26000067, Kind.miniTank, 3, 'elixir-golem'),
-  // Вин-кондишены
-  CardInfo('Balloon', 26000006, Kind.winCon, 5, 'balloon'),
-  CardInfo('Hog Rider', 26000021, Kind.winCon, 4, 'hog-rider'),
-  CardInfo('Royal Giant', 26000024, Kind.winCon, 6, 'royal-giant'),
-  CardInfo('Miner', 26000032, Kind.winCon, 3, 'miner'),
-  CardInfo('Battle Ram', 26000036, Kind.winCon, 4, 'battle-ram'),
-  CardInfo('Ram Rider', 26000051, Kind.winCon, 5, 'ram-rider'),
-  CardInfo('Wall Breakers', 26000058, Kind.winCon, 2, 'wall-breakers'),
-  CardInfo('Royal Hogs', 26000059, Kind.winCon, 5, 'royal-hogs'),
-  CardInfo('Mortar', 27000002, Kind.winCon, 4, 'mortar'),
-  CardInfo('X-Bow', 27000008, Kind.winCon, 6, 'x-bow'),
-  CardInfo('Goblin Drill', 27000013, Kind.winCon, 4, 'goblin-drill'),
-  CardInfo('Goblin Barrel', 28000004, Kind.winCon, 3, 'goblin-barrel'),
-  CardInfo('Graveyard', 28000010, Kind.winCon, 5, 'graveyard'),
-  // Чемпионы
-  CardInfo('Mighty Miner', 26000065, Kind.champion, 4, 'mighty-miner'),
-  CardInfo('Skeleton King', 26000069, Kind.champion, 4, 'skeleton-king'),
-  CardInfo('Archer Queen', 26000072, Kind.champion, 5, 'archer-queen'),
-  CardInfo('Golden Knight', 26000074, Kind.champion, 4, 'golden-knight'),
-  CardInfo('Monk', 26000077, Kind.champion, 5, 'monk'),
-  // Здания
-  CardInfo('Cannon', 27000000, Kind.building, 3, 'cannon'),
-  CardInfo('Goblin Hut', 27000001, Kind.building, 5, 'goblin-hut'),
-  CardInfo('Inferno Tower', 27000003, Kind.building, 5, 'inferno-tower'),
-  CardInfo('Bomb Tower', 27000004, Kind.building, 4, 'bomb-tower'),
-  CardInfo('Barbarian Hut', 27000005, Kind.building, 6, 'barbarian-hut'),
-  CardInfo('Tesla', 27000006, Kind.building, 4, 'tesla'),
-  CardInfo('Elixir Collector', 27000007, Kind.building, 6, 'elixir-collector'),
-  CardInfo('Tombstone', 27000009, Kind.building, 3, 'tombstone'),
-  CardInfo('Furnace', 27000010, Kind.building, 4, 'furnace'),
-  CardInfo('Goblin Cage', 27000012, Kind.building, 4, 'goblin-cage'),
-  // Заклинания
-  CardInfo('Fireball', 28000000, Kind.spell, 4, 'fireball'),
-  CardInfo('Arrows', 28000001, Kind.spell, 3, 'arrows'),
-  CardInfo('Rage', 28000002, Kind.spell, 2, 'rage'),
-  CardInfo('Rocket', 28000003, Kind.spell, 6, 'rocket'),
-  CardInfo('Freeze', 28000005, Kind.spell, 4, 'freeze'),
-  CardInfo('Lightning', 28000007, Kind.spell, 6, 'lightning'),
-  CardInfo('Zap', 28000008, Kind.spell, 2, 'zap'),
-  CardInfo('Poison', 28000009, Kind.spell, 4, 'poison'),
-  CardInfo('The Log', 28000011, Kind.spell, 2, 'the-log'),
-  CardInfo('Tornado', 28000012, Kind.spell, 3, 'tornado'),
-  CardInfo('Clone', 28000013, Kind.spell, 3, 'clone'),
-  CardInfo('Earthquake', 28000014, Kind.spell, 3, 'earthquake'),
-  CardInfo('Barbarian Barrel', 28000015, Kind.spell, 2, 'barbarian-barrel'),
-  CardInfo('Giant Snowball', 28000017, Kind.spell, 2, 'giant-snowball'),
-  CardInfo('Royal Delivery', 28000018, Kind.spell, 3, 'royal-delivery'),
-  // Поддержка
-  CardInfo('Archers', 26000001, Kind.support, 3, 'archers'),
-  CardInfo('Goblins', 26000002, Kind.support, 2, 'goblins'),
-  CardInfo('Minions', 26000005, Kind.support, 3, 'minions'),
-  CardInfo('Witch', 26000007, Kind.support, 5, 'witch'),
-  CardInfo('Barbarians', 26000008, Kind.support, 5, 'barbarians'),
-  CardInfo('Skeletons', 26000010, Kind.support, 1, 'skeletons'),
-  CardInfo('Skeleton Army', 26000012, Kind.support, 3, 'skeleton-army'),
-  CardInfo('Bomber', 26000013, Kind.support, 2, 'bomber'),
-  CardInfo('Musketeer', 26000014, Kind.support, 4, 'musketeer'),
-  CardInfo('Baby Dragon', 26000015, Kind.support, 4, 'baby-dragon'),
-  CardInfo('Wizard', 26000017, Kind.support, 5, 'wizard'),
-  CardInfo('Spear Goblins', 26000019, Kind.support, 2, 'spear-goblins'),
-  CardInfo('Minion Horde', 26000022, Kind.support, 5, 'minion-horde'),
-  CardInfo('Ice Wizard', 26000023, Kind.support, 3, 'ice-wizard'),
-  CardInfo('Guards', 26000025, Kind.support, 3, 'guards'),
-  CardInfo('Princess', 26000026, Kind.support, 3, 'princess'),
-  CardInfo('Three Musketeers', 26000028, Kind.support, 9, 'three-musketeers'),
-  CardInfo('Ice Spirit', 26000030, Kind.support, 1, 'ice-spirit'),
-  CardInfo('Fire Spirit', 26000031, Kind.support, 1, 'fire-spirit'),
-  CardInfo('Sparky', 26000033, Kind.support, 6, 'sparky'),
-  CardInfo('Inferno Dragon', 26000037, Kind.support, 4, 'inferno-dragon'),
-  CardInfo('Mega Minion', 26000039, Kind.support, 3, 'mega-minion'),
-  CardInfo('Dart Goblin', 26000040, Kind.support, 3, 'dart-goblin'),
-  CardInfo('Goblin Gang', 26000041, Kind.support, 3, 'goblin-gang'),
-  CardInfo('Electro Wizard', 26000042, Kind.support, 4, 'electro-wizard'),
-  CardInfo('Elite Barbarians', 26000043, Kind.support, 6, 'elite-barbarians'),
-  CardInfo('Hunter', 26000044, Kind.support, 4, 'hunter'),
-  CardInfo('Executioner', 26000045, Kind.support, 5, 'executioner'),
-  CardInfo('Royal Recruits', 26000047, Kind.support, 7, 'royal-recruits'),
-  CardInfo('Night Witch', 26000048, Kind.support, 4, 'night-witch'),
-  CardInfo('Bats', 26000049, Kind.support, 2, 'bats'),
-  CardInfo('Zappies', 26000052, Kind.support, 4, 'zappies'),
-  CardInfo('Rascals', 26000053, Kind.support, 5, 'rascals'),
-  CardInfo('Cannon Cart', 26000054, Kind.support, 5, 'cannon-cart'),
-  CardInfo('Skeleton Barrel', 26000056, Kind.support, 3, 'skeleton-barrel'),
-  CardInfo('Flying Machine', 26000057, Kind.support, 4, 'flying-machine'),
-  CardInfo('Magic Archer', 26000062, Kind.support, 4, 'magic-archer'),
-  CardInfo('Electro Dragon', 26000063, Kind.support, 5, 'electro-dragon'),
-  CardInfo('Firecracker', 26000064, Kind.support, 3, 'firecracker'),
-  CardInfo('Battle Healer', 26000068, Kind.support, 4, 'battle-healer'),
-  CardInfo('Skeleton Dragons', 26000080, Kind.support, 4, 'skeleton-dragons'),
-  CardInfo('Mother Witch', 26000083, Kind.support, 4, 'mother-witch'),
-  CardInfo('Electro Spirit', 26000084, Kind.support, 1, 'electro-spirit'),
-  CardInfo('Phoenix', 26000087, Kind.support, 4, 'phoenix'),
-  CardInfo('Mirror', 28000006, Kind.support, 0, 'mirror'),
-  CardInfo('Heal Spirit', 28000016, Kind.support, 1, 'heal-spirit'),
-
-  // Новые карты (ID взяты из ссылки на колоду)
-  CardInfo('Little Prince', 26000093, Kind.champion, 3, 'little-prince'),
-  CardInfo('Boss Bandit', 26000103, Kind.champion, 6, 'boss-bandit'),
-  CardInfo('Rune Giant', 26000101, Kind.tank, 4, 'rune-giant'),
-  CardInfo('Ronin', 26000106, Kind.miniTank, 5, 'ronin'),
-  CardInfo('Goblin Demolisher', 26000095, Kind.support, 4, 'goblin-demolisher'),
-  CardInfo('Suspicious Bush', 26000097, Kind.support, 2, 'suspicious-bush'),
-  CardInfo('Berserker', 26000102, Kind.support, 2, 'berserker'),
-  CardInfo('Spirit Empress', 28000025, Kind.support, 6, 'spirit-empress'),
-
-  CardInfo('Goblinstein', 26000099, Kind.champion, 5, 'goblinstein'),
-  CardInfo('Goblin Machine', 26000096, Kind.support, 5, 'goblin-machine'),
-  CardInfo('Minion Giant', 26000107, Kind.winCon, 4, 'minion-giant'),
-  CardInfo('Void', 28000023, Kind.spell, 5, 'void'),
-  CardInfo('Goblin Curse', 28000024, Kind.spell, 2, 'goblin-curse'),
-  CardInfo('Vines', 28000026, Kind.spell, 3, 'vines'),
-
-  // ---------------------------------------------------------------
-  // Новая карта: CardInfo('Название', ID, Kind.тип, эликсир, 'ключ-картинки'),
-  // ---------------------------------------------------------------
-];
-
+// ---------------------------------------------------------------------------
+// Правила колоды.
+// ---------------------------------------------------------------------------
 const int deckSize = 8;
 
-/// Типы карт, количество которых настраивается пользователем.
+/// Типы карт, минимум которых задаёт пользователь.
 const List<Kind> configurableKinds = [
   Kind.building,
   Kind.spell,
@@ -229,15 +52,15 @@ const List<Kind> configurableKinds = [
   Kind.support,
 ];
 
-const Map<Kind, String> settingLabels = {
-  Kind.building: 'Здания',
-  Kind.spell: 'Заклинания',
-  Kind.tank: 'Танки',
-  Kind.miniTank: 'Мини-танки',
-  Kind.winCon: 'Вин-кондишены',
-  Kind.champion: 'Чемпионы',
-  Kind.support: 'Поддержка',
-};
+String settingLabel(Kind k) => switch (k) {
+      Kind.building => tr('Здания', 'Buildings'),
+      Kind.spell => tr('Заклинания', 'Spells'),
+      Kind.tank => tr('Танки', 'Tanks'),
+      Kind.miniTank => tr('Мини-танки', 'Mini-tanks'),
+      Kind.winCon => tr('Вин-кондишены', 'Win conditions'),
+      Kind.champion => tr('Чемпионы', 'Champions'),
+      Kind.support => tr('Поддержка', 'Support'),
+    };
 
 /// Чемпионов в колоде не больше двух.
 const int maxChampions = 2;
@@ -266,34 +89,21 @@ List<CardInfo> arrangeSlots(List<CardInfo> cards, Random rnd) {
   return slots.cast<CardInfo>();
 }
 
-/// Карты по ID и по алфавиту (для истории и списка исключений).
+/// Карты по ID.
 final Map<int, CardInfo> cardsById = {for (final c in allCards) c.id: c};
-final List<CardInfo> cardsByName = [...allCards]
-  ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-final List<int> _paidCosts = allCards
-    .where((c) => c.elixir > 0)
-    .map((c) => c.elixir)
-    .toList()
-  ..sort();
+/// Карты по алфавиту на выбранном языке.
+List<CardInfo> cardsSortedByName() => [...allCards]..sort(
+    (a, b) =>
+        a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+  );
 
-/// Самый дешёвый возможный средний эликсир колоды из 8 карт (округлён вниз
-/// до десятых) и самый дорогой (округлён вверх). Считаются по всем картам
-/// приложения, поэтому новые карты расширяют диапазон сами.
-final double elixirFloor =
-    (_paidCosts.take(deckSize).fold<int>(0, (a, b) => a + b) / deckSize * 10)
-            .floor() /
-        10;
-final double elixirCeil = (_paidCosts.reversed
-                .take(deckSize)
-                .fold<int>(0, (a, b) => a + b) /
-            deckSize *
-            10)
-        .ceil() /
-    10;
+// ---------------------------------------------------------------------------
+// Средний эликсир.
+// ---------------------------------------------------------------------------
 
-/// Сколько раз пробуем собрать колоду под выбранный эликсир.
-const int maxAttempts = 4000;
+/// Как в игре: среднее округляется до десятых (7.25 показывается как 7.3).
+double displayedElixir(double avg) => ((avg * 10 + 0.5 + 1e-9).floor()) / 10;
 
 /// Средний эликсир колоды. Карты с переменной ценой (Mirror) не считаются.
 double averageElixir(List<CardInfo> deck) {
@@ -301,6 +111,34 @@ double averageElixir(List<CardInfo> deck) {
   if (paid.isEmpty) return 0;
   return paid.fold<int>(0, (a, c) => a + c.elixir) / paid.length;
 }
+
+/// Самый низкий и самый высокий средний эликсир, возможный в игре
+/// (в показанном, округлённом виде). Считается по всем картам и учитывает
+/// колоды с Mirror: у них среднее берётся по семи картам.
+List<double> _computeElixirBounds() {
+  final paid = allCards.where((c) => c.elixir > 0).map((c) => c.elixir).toList()
+    ..sort();
+  final zeros = allCards.where((c) => c.elixir == 0).length;
+  var lo = double.infinity;
+  var hi = 0.0;
+  for (var z = 0; z <= zeros && z < deckSize; z++) {
+    final n = deckSize - z;
+    if (paid.length < n) continue;
+    final cheapest = paid.take(n).fold<int>(0, (a, b) => a + b) / n;
+    final dearest = paid.reversed.take(n).fold<int>(0, (a, b) => a + b) / n;
+    lo = min(lo, displayedElixir(cheapest));
+    hi = max(hi, displayedElixir(dearest));
+  }
+  return [lo, hi];
+}
+
+final List<double> _elixirBounds = _computeElixirBounds();
+final double elixirFloor = _elixirBounds[0];
+final double elixirCeil = _elixirBounds[1];
+
+// ---------------------------------------------------------------------------
+// Генерация колоды.
+// ---------------------------------------------------------------------------
 
 /// Результат генерации: либо колода, либо текст ошибки для пользователя.
 class DeckResult {
@@ -315,7 +153,8 @@ class DeckResult {
 }
 
 /// Исключённые карты и допустимый средний эликсир. Значения по умолчанию
-/// (0 и 99) означают «без ограничений».
+/// (0 и 99) означают «без ограничений». Сравнивается эликсир в том виде,
+/// в каком его показывает игра (округлённый до десятых).
 class DeckFilter {
   final Set<int> banned;
   final double minAvg;
@@ -326,46 +165,209 @@ class DeckFilter {
     this.maxAvg = 99.0,
   });
 
-  bool accepts(List<CardInfo> deck) {
-    final avg = averageElixir(deck);
-    return avg >= minAvg - 0.001 && avg <= maxAvg + 0.001;
+  bool get limitsElixir => minAvg > 0.0 || maxAvg < 99.0;
+
+  bool acceptsAverage(double avg) {
+    final shown = displayedElixir(avg);
+    return shown >= minAvg - 0.001 && shown <= maxAvg + 0.001;
+  }
+
+  /// [sum] — сумма эликсира платных карт, [zeros] — число карт без цены.
+  bool acceptsSum(int sum, int zeros) {
+    final paid = deckSize - zeros;
+    return acceptsAverage(paid <= 0 ? 0.0 : sum / paid);
+  }
+
+  bool accepts(List<CardInfo> deck) => acceptsAverage(averageElixir(deck));
+}
+
+String _errNoCards() => tr(
+      'Слишком много карт исключено, из оставшихся колоду не собрать.',
+      'Too many cards are excluded to build a deck.',
+    );
+
+String _errNoElixir() => tr(
+      'Колоды с таким средним эликсиром и таким составом не нашлось. '
+          'Расширьте диапазон, сбросьте минимумы в 0 или верните исключённые карты.',
+      'No deck matches this average elixir and composition. '
+          'Widen the range, reset the minimums to 0 or restore excluded cards.',
+    );
+
+/// Подбирает случайную колоду, которая точно подходит под настройки.
+///
+/// Динамическое программирование по картам: для каждого промежуточного
+/// состояния (сколько карт взято, сумма эликсира, сколько карт без цены,
+/// сколько взято в текущем типе) считаем, сколькими способами можно
+/// достроить колоду. Карты выбираются пропорционально этим числам, поэтому
+/// любая допустимая колода равновероятна, а недопустимых не бывает.
+/// Перебор «наугад» для узких диапазонов (например, 1.3–1.3) не находил
+/// колоду никогда, а здесь она находится всегда, если существует.
+class DeckSampler {
+  final List<CardInfo> _cards = [];
+  final List<int> _need = [];
+  final List<bool> _last = [];
+  bool _impossible = false;
+  late final int _sums;
+  late final int _zeros;
+  late final int _counters;
+  late final List<bool> _allowed;
+  late final Float64List _ways;
+
+  DeckSampler(Map<Kind, int> counts, List<CardInfo> pool, DeckFilter filter) {
+    var maxNeed = maxChampions;
+    var maxCost = 1;
+    var zeroCards = 0;
+
+    // Карты идут блоками по типам; в блоке запоминаем нужный минимум.
+    for (final kind in configurableKinds) {
+      final inKind = pool.where((c) => c.kind == kind).toList();
+      var need = counts[kind] ?? 0;
+      if (kind == Kind.champion && need > maxChampions) need = maxChampions;
+      if (inKind.isEmpty) {
+        if (need > 0) _impossible = true;
+        continue;
+      }
+      if (need > maxNeed) maxNeed = need;
+      for (var k = 0; k < inKind.length; k++) {
+        _cards.add(inKind[k]);
+        _need.add(need);
+        _last.add(k == inKind.length - 1);
+      }
+    }
+    for (final c in pool) {
+      if (c.elixir > maxCost) maxCost = c.elixir;
+      if (c.elixir == 0) zeroCards++;
+    }
+
+    _sums = deckSize * maxCost + 1;
+    _zeros = min(zeroCards, deckSize) + 1;
+    _counters = maxNeed + 1;
+    _allowed = [
+      for (var z = 0; z < _zeros; z++)
+        for (var s = 0; s < _sums; s++) filter.acceptsSum(s, z),
+    ];
+
+    final n = _cards.length;
+    _ways = Float64List((n + 1) * (deckSize + 1) * _sums * _zeros * _counters);
+
+    // Конец списка: колода должна быть полной и подходить по эликсиру.
+    for (var z = 0; z < _zeros; z++) {
+      for (var s = 0; s < _sums; s++) {
+        if (_allowed[z * _sums + s]) _ways[_ix(n, deckSize, s, z, 0)] = 1;
+      }
+    }
+
+    for (var i = n - 1; i >= 0; i--) {
+      final maxC = _cards[i].kind == Kind.champion ? maxChampions : _need[i];
+      final cost = _cards[i].elixir;
+      for (var j = 0; j <= deckSize; j++) {
+        for (var s = 0; s < _sums; s++) {
+          for (var z = 0; z < _zeros; z++) {
+            for (var c = 0; c <= maxC; c++) {
+              var total = 0.0;
+              final skipC = _nextCounter(i, c, false);
+              if (skipC >= 0) total += _ways[_ix(i + 1, j, s, z, skipC)];
+              if (j < deckSize) {
+                final ns = s + cost;
+                final nz = z + (cost == 0 ? 1 : 0);
+                if (ns < _sums && nz < _zeros) {
+                  final takeC = _nextCounter(i, c, true);
+                  if (takeC >= 0) {
+                    total += _ways[_ix(i + 1, j + 1, ns, nz, takeC)];
+                  }
+                }
+              }
+              _ways[_ix(i, j, s, z, c)] = total;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  int _ix(int i, int j, int s, int z, int c) =>
+      (((i * (deckSize + 1) + j) * _sums + s) * _zeros + z) * _counters + c;
+
+  /// Сколько допустимых колод существует.
+  double get total => _impossible ? 0.0 : _ways[_ix(0, 0, 0, 0, 0)];
+
+  /// Новое значение счётчика текущего типа после решения по карте [i]
+  /// или -1, если правило нарушено (мало карт типа или больше двух чемпионов).
+  int _nextCounter(int i, int c, bool take) {
+    final isChamp = _cards[i].kind == Kind.champion;
+    var next = c;
+    if (take) {
+      next = c + 1;
+      if (isChamp) {
+        if (next > maxChampions) return -1;
+      } else if (next > _need[i]) {
+        next = _need[i];
+      }
+    }
+    if (_last[i]) {
+      return next < _need[i] ? -1 : 0;
+    }
+    return next;
+  }
+
+  /// Случайная допустимая колода или null, если таких нет.
+  List<CardInfo>? sample(Random rnd) {
+    if (total <= 0) return null;
+    final deck = <CardInfo>[];
+    var j = 0;
+    var s = 0;
+    var z = 0;
+    var c = 0;
+    for (var i = 0; i < _cards.length; i++) {
+      final skipC = _nextCounter(i, c, false);
+      final skipW = skipC >= 0 ? _ways[_ix(i + 1, j, s, z, skipC)] : 0.0;
+      var takeW = 0.0;
+      var takeC = -1;
+      var ns = s;
+      var nz = z;
+      if (j < deckSize) {
+        final cost = _cards[i].elixir;
+        ns = s + cost;
+        nz = z + (cost == 0 ? 1 : 0);
+        if (ns < _sums && nz < _zeros) {
+          takeC = _nextCounter(i, c, true);
+          if (takeC >= 0) takeW = _ways[_ix(i + 1, j + 1, ns, nz, takeC)];
+        }
+      }
+      final sum = skipW + takeW;
+      if (sum <= 0) return null;
+      if (rnd.nextDouble() * sum < takeW) {
+        deck.add(_cards[i]);
+        j++;
+        s = ns;
+        z = nz;
+        c = takeC;
+      } else {
+        c = skipC;
+      }
+    }
+    return deck.length == deckSize ? deck : null;
   }
 }
 
-const String _errNoCards =
-    'Слишком много карт исключено, из оставшихся колоду не собрать.';
-const String _errNoElixir =
-    'Под такой эликсир колода не нашлась. Расширьте диапазон или верните часть карт.';
+DeckSampler? _cachedSampler;
+String _cachedKey = '';
 
-/// Одна попытка настраиваемой колоды. null — карт не хватает даже на 8 слотов.
-List<CardInfo>? _buildCustomOnce(
+/// Таблица считается один раз на набор настроек, повторные нажатия
+/// «Сгенерировать» с теми же настройками её переиспользуют.
+DeckSampler _samplerFor(
   Map<Kind, int> counts,
   List<CardInfo> pool,
-  Random rnd,
+  DeckFilter filter,
 ) {
-  final deck = <CardInfo>[];
-
-  for (final kind in configurableKinds) {
-    var n = counts[kind] ?? 0;
-    if (kind == Kind.champion && n > maxChampions) n = maxChampions;
-    final kindPool = pool.where((c) => c.kind == kind).toList()..shuffle(rnd);
-    deck.addAll(kindPool.take(n));
-  }
-
-  // Остальные слоты добираем любыми картами. Чемпионы среди них возможны,
-  // пока всего в колоде не больше двух.
-  var champs = deck.where((c) => c.kind == Kind.champion).length;
-  final rest = pool.where((c) => !deck.contains(c)).toList()..shuffle(rnd);
-  for (final c in rest) {
-    if (deck.length >= deckSize) break;
-    if (c.kind == Kind.champion) {
-      if (champs >= maxChampions) continue;
-      champs++;
-    }
-    deck.add(c);
-  }
-
-  return deck.length == deckSize ? deck : null;
+  final key = '${configurableKinds.map((k) => counts[k] ?? 0).join(',')}|'
+      '${pool.map((c) => c.id).join(',')}|${filter.minAvg}|${filter.maxAvg}';
+  final cached = _cachedSampler;
+  if (cached != null && _cachedKey == key) return cached;
+  final sampler = DeckSampler(counts, pool, filter);
+  _cachedSampler = sampler;
+  _cachedKey = key;
+  return sampler;
 }
 
 DeckResult generateDeck(
@@ -375,26 +377,34 @@ DeckResult generateDeck(
 ]) {
   final pool = allCards.where((c) => !filter.banned.contains(c.id)).toList();
 
-  // Если из-за исключённых карт минимум по типу не набрать, говорим об этом,
-  // а не отдаём колоду, нарушающую правила.
+  // Если из-за исключённых карт минимум по типу не набрать, говорим об этом.
   for (final kind in configurableKinds) {
     var need = counts[kind] ?? 0;
     if (kind == Kind.champion && need > maxChampions) need = maxChampions;
     final have = pool.where((c) => c.kind == kind).length;
     if (have < need) {
       return DeckResult.fail(
-        'Не хватает карт типа «${settingLabels[kind]}»: доступно $have, '
-        'а нужно минимум $need. Верните карты из исключённых или уменьшите минимум.',
+        tr(
+          'Не хватает карт типа «${settingLabel(kind)}»: доступно $have, '
+              'а нужно минимум $need. Верните карты из исключённых или уменьшите минимум.',
+          'Not enough "${settingLabel(kind)}" cards: $have available, '
+              'at least $need needed. Restore excluded cards or lower the minimum.',
+        ),
       );
     }
   }
 
-  for (var i = 0; i < maxAttempts; i++) {
-    final deck = _buildCustomOnce(counts, pool, rnd);
-    if (deck == null) return const DeckResult.fail(_errNoCards);
-    if (filter.accepts(deck)) return DeckResult.ok(arrangeSlots(deck, rnd));
+  final deck = _samplerFor(counts, pool, filter).sample(rnd);
+  if (deck != null) return DeckResult.ok(arrangeSlots(deck, rnd));
+
+  // Не вышло: из-за эликсира или из-за самого состава?
+  if (filter.limitsElixir) {
+    final free = DeckFilter(banned: filter.banned);
+    if (_samplerFor(counts, pool, free).sample(rnd) != null) {
+      return DeckResult.fail(_errNoElixir());
+    }
   }
-  return const DeckResult.fail(_errNoElixir);
+  return DeckResult.fail(_errNoCards());
 }
 
 /// Проверка правил колоды: минимумы по типам, не больше двух чемпионов и
@@ -424,13 +434,16 @@ bool deckSatisfies(
   return filter.accepts(deck);
 }
 
+// ---------------------------------------------------------------------------
+// Приложение.
+// ---------------------------------------------------------------------------
 class GenerApp extends StatelessWidget {
   const GenerApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Генератор',
+      title: 'Generator',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -468,11 +481,11 @@ class _HomePageState extends State<HomePage> {
   SharedPreferences? _prefs;
 
   final Map<Kind, int> _counts = {
-    Kind.building: 1,
-    Kind.spell: 2,
+    Kind.building: 0,
+    Kind.spell: 0,
     Kind.tank: 0,
-    Kind.miniTank: 1,
-    Kind.winCon: 1,
+    Kind.miniTank: 0,
+    Kind.winCon: 0,
     Kind.champion: 0,
     Kind.support: 0,
   };
@@ -515,10 +528,10 @@ class _HomePageState extends State<HomePage> {
       _round1(_elixir.end) >= elixirCeil - 0.001;
 
   String get _elixirLabel {
-    if (_elixirIsFull) return 'Без ограничений';
-    final lo = _round1(_elixir.start);
-    final hi = _round1(_elixir.end);
-    return 'От ${lo.toStringAsFixed(1)} до ${hi.toStringAsFixed(1)}';
+    if (_elixirIsFull) return tr('Без ограничений', 'No limit');
+    final lo = _round1(_elixir.start).toStringAsFixed(1);
+    final hi = _round1(_elixir.end).toStringAsFixed(1);
+    return tr('От $lo до $hi', 'From $lo to $hi');
   }
 
   // ---------------------------------------------------------------- память
@@ -549,6 +562,7 @@ class _HomePageState extends State<HomePage> {
       final lo = p.getDouble('elixirLo');
       final hi = p.getDouble('elixirHi');
       final mode = p.getInt('mode');
+      final langRu = p.getBool('langRu');
 
       final counts = <Kind, int>{};
       for (final k in configurableKinds) {
@@ -560,6 +574,7 @@ class _HomePageState extends State<HomePage> {
 
       if (!mounted) return;
       setState(() {
+        if (langRu != null) Lang.ru = langRu;
         _banned
           ..clear()
           ..addAll(banned);
@@ -605,6 +620,7 @@ class _HomePageState extends State<HomePage> {
       await p.setDouble('elixirLo', _elixir.start);
       await p.setDouble('elixirHi', _elixir.end);
       await p.setInt('mode', _mode.index);
+      await p.setBool('langRu', Lang.ru);
       for (final k in configurableKinds) {
         await p.setInt('count_${k.name}', _counts[k]!);
       }
@@ -643,7 +659,12 @@ class _HomePageState extends State<HomePage> {
     final old = _deck[index];
     final filter = _filter;
     if (!deckSatisfies(_deck, _counts, filter)) {
-      _snack('Колода не подходит под текущие настройки. Нажмите «Сгенерировать».');
+      _snack(
+        tr(
+          'Колода не подходит под текущие настройки. Нажмите «Сгенерировать».',
+          'The deck no longer matches the settings. Tap "Generate".',
+        ),
+      );
       return;
     }
     final candidates = <CardInfo>[];
@@ -653,16 +674,24 @@ class _HomePageState extends State<HomePage> {
       if (deckSatisfies(next, _counts, filter)) candidates.add(c);
     }
     if (candidates.isEmpty) {
-      _snack('Для «${old.name}» нет замены, которая сохранит правила колоды');
+      _snack(
+        tr(
+          'Для «${old.displayName}» нет замены, которая сохранит правила колоды',
+          'No replacement for "${old.displayName}" keeps the deck rules',
+        ),
+      );
       return;
     }
     final replacement = candidates[_rnd.nextInt(candidates.length)];
     final oldDeck = _deck;
     setState(() => _deck = List.of(_deck)..[index] = replacement);
     _snack(
-      '«${old.name}» заменена на «${replacement.name}»',
+      tr(
+        '«${old.displayName}» заменена на «${replacement.displayName}»',
+        '"${old.displayName}" replaced with "${replacement.displayName}"',
+      ),
       action: SnackBarAction(
-        label: 'Отменить',
+        label: tr('Отменить', 'Undo'),
         onPressed: () => setState(() => _deck = oldDeck),
       ),
     );
@@ -707,15 +736,54 @@ class _HomePageState extends State<HomePage> {
         Uri.parse(_link),
         mode: LaunchMode.externalApplication,
       );
-      if (!ok) _snack('Не удалось открыть ссылку');
+      if (!ok) _snack(tr('Не удалось открыть ссылку', 'Could not open the link'));
     } catch (_) {
-      _snack('Не удалось открыть ссылку');
+      _snack(tr('Не удалось открыть ссылку', 'Could not open the link'));
     }
   }
 
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: _link));
-    _snack('Ссылка скопирована');
+    _snack(tr('Ссылка скопирована', 'Link copied'));
+  }
+
+  void _setLang(bool ru) {
+    setState(() => Lang.ru = ru);
+    _save();
+  }
+
+  void _openSettings() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Настройки', 'Settings')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(tr('Язык', 'Language')),
+            const SizedBox(height: 8),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: true, label: Text('Русский')),
+                ButtonSegment(value: false, label: Text('English')),
+              ],
+              selected: {Lang.ru},
+              onSelectionChanged: (s) {
+                Navigator.of(ctx).pop();
+                _setLang(s.first);
+              },
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('Закрыть', 'Close')),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _gap([double h = 12]) => SizedBox(height: h);
@@ -736,10 +804,12 @@ class _HomePageState extends State<HomePage> {
 
   Widget _elixirCard() {
     final divisions = ((elixirCeil - elixirFloor) * 10).round();
+    final a = elixirFloor.toStringAsFixed(1);
+    final b = elixirCeil.toStringAsFixed(1);
     return Card(
       child: ExpansionTile(
         leading: const Icon(Icons.water_drop),
-        title: const Text('Средний эликсир колоды'),
+        title: Text(tr('Средний эликсир колоды', 'Deck average elixir')),
         subtitle: Text(_elixirLabel),
         children: [
           Padding(
@@ -760,9 +830,10 @@ class _HomePageState extends State<HomePage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
             child: Text(
-              'Ползунок покрывает весь диапазон, возможный в игре: '
-              'от ${elixirFloor.toStringAsFixed(1)} до '
-              '${elixirCeil.toStringAsFixed(1)}.',
+              tr(
+                'Ползунок покрывает весь диапазон, возможный в игре: от $a до $b. ',
+                'The slider covers every average possible in the game: from $a to $b. ',
+              ),
               style: const TextStyle(fontSize: 12),
             ),
           ),
@@ -773,7 +844,7 @@ class _HomePageState extends State<HomePage> {
               child: TextButton.icon(
                 onPressed: _elixirIsFull ? null : _resetElixir,
                 icon: const Icon(Icons.all_inclusive),
-                label: const Text('Без ограничений'),
+                label: Text(tr('Без ограничений', 'No limit')),
               ),
             ),
           ),
@@ -786,24 +857,30 @@ class _HomePageState extends State<HomePage> {
     return Card(
       child: ExpansionTile(
         leading: const Icon(Icons.tune),
-        title: const Text('Состав колоды'),
+        title: Text(tr('Состав колоды', 'Deck composition')),
         subtitle: Text(
           _total == 0
-              ? 'Ничего не требуется, колода из любых карт'
-              : 'Минимумы заданы на $_total из $deckSize слотов',
+              ? tr('Ничего не требуется, колода из любых карт',
+                  'No requirements, any cards')
+              : tr('Минимумы заданы на $_total из $deckSize слотов',
+                  'Minimums set for $_total of $deckSize slots'),
         ),
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
             child: Text(
-              'Сколько карт каждого типа будет в колоде как минимум. '
-              'Остальные слоты добираются любыми картами.',
-              style: TextStyle(fontSize: 12),
+              tr(
+                'Сколько карт каждого типа будет в колоде как минимум. '
+                    'Остальные слоты добираются любыми картами.',
+                'How many cards of each type the deck will have at least. '
+                    'The remaining slots are filled with any cards.',
+              ),
+              style: const TextStyle(fontSize: 12),
             ),
           ),
           for (final kind in configurableKinds)
             _CountRow(
-              label: settingLabels[kind]!,
+              label: settingLabel(kind),
               value: _counts[kind]!,
               canAdd: _total < deckSize &&
                   (kind != Kind.champion || _counts[kind]! < maxChampions),
@@ -823,17 +900,12 @@ class _HomePageState extends State<HomePage> {
               child: TextButton.icon(
                 onPressed: _total == 0 ? null : _resetCounts,
                 icon: const Icon(Icons.restart_alt),
-                label: const Text('Сбросить всё в 0'),
+                label: Text(tr('Сбросить всё в 0', 'Reset all to 0')),
               ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Text(
-              'Чемпионов в колоде не больше 2. Первый ставится во 2-ю ячейку, '
-              'второй — в 3-ю.',
-              style: TextStyle(fontSize: 12),
-            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           ),
         ],
       ),
@@ -882,7 +954,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    kindLabels[k]!,
+                    kindLabel(k),
                     style: const TextStyle(fontSize: 11, color: Colors.white70),
                   ),
                 ],
@@ -895,28 +967,32 @@ class _HomePageState extends State<HomePage> {
 
   Widget _bannedCard() {
     final q = _query;
-    final shown = cardsByName
-        .where((c) => q.isEmpty || c.name.toLowerCase().contains(q))
+    final shown = cardsSortedByName()
+        .where((c) =>
+            q.isEmpty ||
+            c.displayName.toLowerCase().contains(q) ||
+            c.name.toLowerCase().contains(q))
         .toList();
     return Card(
       child: ExpansionTile(
         leading: const Icon(Icons.block),
-        title: const Text('Исключённые карты'),
+        title: Text(tr('Исключённые карты', 'Excluded cards')),
         subtitle: Text(
           _banned.isEmpty
-              ? 'Все карты участвуют'
-              : 'Исключено: ${_banned.length}',
+              ? tr('Все карты участвуют', 'All cards are in play')
+              : tr('Исключено: ${_banned.length}',
+                  'Excluded: ${_banned.length}'),
         ),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: TextField(
               controller: _searchCtrl,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Поиск карты',
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: tr('Поиск карты', 'Search cards'),
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
               onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
             ),
@@ -931,7 +1007,7 @@ class _HomePageState extends State<HomePage> {
                   for (final c in shown)
                     FilterChip(
                       label: Text(
-                        c.name,
+                        c.displayName,
                         style: TextStyle(
                           decoration: _banned.contains(c.id)
                               ? TextDecoration.lineThrough
@@ -951,16 +1027,9 @@ class _HomePageState extends State<HomePage> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
             child: Row(
               children: [
-                const Expanded(
-                  child: Text(
-                    'Нажмите на карту, которой у вас нет. '
-                    'Выбор запоминается.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
                 TextButton(
                   onPressed: _banned.isEmpty ? null : _clearBans,
-                  child: const Text('Вернуть все'),
+                  child: Text(tr('Вернуть все', 'Restore all')),
                 ),
               ],
             ),
@@ -976,15 +1045,16 @@ class _HomePageState extends State<HomePage> {
       final cards =
           ids.map((i) => cardsById[i]).whereType<CardInfo>().toList();
       if (cards.length != deckSize) continue;
+      final avg = displayedElixir(averageElixir(cards)).toStringAsFixed(1);
       rows.add(
         ListTile(
           dense: true,
           title: Text(
-            cards.map((c) => c.name).join(', '),
+            cards.map((c) => c.displayName).join(', '),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-          subtitle: Text('Эликсир ${averageElixir(cards).toStringAsFixed(1)}'),
+          subtitle: Text(tr('Эликсир $avg', 'Elixir $avg')),
           trailing: const Icon(Icons.restart_alt),
           onTap: () => _restore(ids),
         ),
@@ -993,9 +1063,12 @@ class _HomePageState extends State<HomePage> {
     return Card(
       child: ExpansionTile(
         leading: const Icon(Icons.history),
-        title: const Text('История'),
+        title: Text(tr('История', 'History')),
         subtitle: Text(
-          rows.isEmpty ? 'Пока пусто' : 'Последних колод: ${rows.length}',
+          rows.isEmpty
+              ? tr('Пока пусто', 'Nothing yet')
+              : tr('Последних колод: ${rows.length}',
+                  'Recent decks: ${rows.length}'),
         ),
         children: [
           ...rows,
@@ -1007,7 +1080,7 @@ class _HomePageState extends State<HomePage> {
                   setState(_history.clear);
                   _save();
                 },
-                child: const Text('Очистить историю'),
+                child: Text(tr('Очистить историю', 'Clear history')),
               ),
             ),
         ],
@@ -1025,10 +1098,9 @@ class _HomePageState extends State<HomePage> {
           textCapitalization: TextCapitalization.characters,
           autocorrect: false,
           maxLength: 20,
-          decoration: const InputDecoration(
-            labelText: 'Мой ID для Nulls',
-            helperText: 'То, что стоит после id= в ссылке. Пусто — без id.',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: tr('Мой ID для Nulls', 'My Nulls ID'),
+            border: const OutlineInputBorder(),
           ),
         ),
       ),
@@ -1038,7 +1110,16 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Генератор')),
+      appBar: AppBar(
+        title: Text(tr('Генератор', 'Generator')),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings),
+            tooltip: tr('Настройки', 'Settings'),
+            onPressed: _openSettings,
+          ),
+        ],
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -1067,7 +1148,10 @@ class _HomePageState extends State<HomePage> {
                 Icon(Icons.water_drop, color: Colors.purpleAccent.shade100),
                 const SizedBox(width: 6),
                 Text(
-                  'Средний эликсир: ${_avgElixir.toStringAsFixed(1)}',
+                  tr(
+                    'Средний эликсир: ${displayedElixir(_avgElixir).toStringAsFixed(1)}',
+                    'Average elixir: ${displayedElixir(_avgElixir).toStringAsFixed(1)}',
+                  ),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ],
@@ -1075,16 +1159,19 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 12),
             _deckView(),
             const SizedBox(height: 6),
-            const Text(
-              'Долгое нажатие на карту заменяет её другой, правила колоды сохраняются.',
+            Text(
+              tr(
+                'Долгое нажатие на карту заменяет её другой.',
+                'Long-press a card to swap it for another one.',
+              ),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Colors.white54),
+              style: const TextStyle(fontSize: 11, color: Colors.white54),
             ),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: _regenerate,
               icon: const Icon(Icons.casino),
-              label: const Text('Сгенерировать'),
+              label: Text(tr('Сгенерировать', 'Generate')),
             ),
             const SizedBox(height: 8),
             Row(
@@ -1093,7 +1180,7 @@ class _HomePageState extends State<HomePage> {
                   child: OutlinedButton.icon(
                     onPressed: _open,
                     icon: const Icon(Icons.open_in_new),
-                    label: const Text('Открыть в игре'),
+                    label: Text(tr('Открыть в игре', 'Open in game')),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1101,7 +1188,7 @@ class _HomePageState extends State<HomePage> {
                   child: OutlinedButton.icon(
                     onPressed: _copy,
                     icon: const Icon(Icons.copy),
-                    label: const Text('Копировать'),
+                    label: Text(tr('Копировать', 'Copy')),
                   ),
                 ),
               ],
@@ -1119,11 +1206,15 @@ class _HomePageState extends State<HomePage> {
               _idCard(),
             ],
             const SizedBox(height: 12),
-            const Text(
-              'Неофициальное приложение. Clash Royale и изображения карт — '
-              'собственность Supercell.',
+            Text(
+              tr(
+                'Неофициальное приложение. Clash Royale и изображения карт — '
+                    'собственность Supercell.',
+                'Unofficial app. Clash Royale and card images are property '
+                    'of Supercell.',
+              ),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Colors.white54),
+              style: const TextStyle(fontSize: 11, color: Colors.white54),
             ),
           ],
         ),
@@ -1199,7 +1290,7 @@ class _CardTile extends StatelessWidget {
               height: 26,
               child: Center(
                 child: Text(
-                  card.name,
+                  card.displayName,
                   maxLines: 2,
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
@@ -1266,7 +1357,9 @@ class _CountRow extends StatelessWidget {
       dense: true,
       title: Text(label),
       subtitle: Text(
-        value == 0 ? 'не обязательно' : 'минимум $value в колоде',
+        value == 0
+            ? tr('не обязательно', 'not required')
+            : tr('минимум $value в колоде', 'at least $value in the deck'),
         style: TextStyle(
           fontSize: 12,
           color: value == 0 ? Colors.white38 : Colors.white70,
