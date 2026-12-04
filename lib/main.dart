@@ -1418,8 +1418,8 @@ class _CardTile extends StatelessWidget {
                     ),
                   ),
                   Positioned(
-                    left: -3,
-                    top: -3,
+                    left: -6,
+                    top: -6,
                     child: _ElixirBadge(elixir: card.elixir),
                   ),
                 ],
@@ -1464,13 +1464,13 @@ class _ElixirBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = elixir > 0 ? '$elixir' : '?';
     const base = TextStyle(
-      fontSize: 13,
+      fontSize: 18,
       fontWeight: FontWeight.w900,
       height: 1,
     );
     return SizedBox(
-      width: 23,
-      height: 29,
+      width: 32,
+      height: 40,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1491,7 +1491,7 @@ class _ElixirBadge extends StatelessWidget {
                   style: base.copyWith(
                     foreground: Paint()
                       ..style = PaintingStyle.stroke
-                      ..strokeWidth = 3
+                      ..strokeWidth = 4
                       ..strokeJoin = StrokeJoin.round
                       ..color = const Color(0xFF3B0764),
                   ),
