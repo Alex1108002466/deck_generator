@@ -1418,8 +1418,8 @@ class _CardTile extends StatelessWidget {
                     ),
                   ),
                   Positioned(
-                    left: -6,
-                    top: -6,
+                    left: -8,
+                    top: -8,
                     child: _ElixirBadge(elixir: card.elixir),
                   ),
                 ],
@@ -1464,7 +1464,7 @@ class _ElixirBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = elixir > 0 ? '$elixir' : '?';
     const base = TextStyle(
-      fontSize: 15,
+      fontSize: 14,
       fontWeight: FontWeight.w900,
       height: 1,
     );
@@ -1482,7 +1482,7 @@ class _ElixirBadge extends StatelessWidget {
           ),
           // Цифра в круглой части капли.
           Align(
-            alignment: const Alignment(0, 0.25),
+            alignment: const Alignment(0, 0),
             child: Stack(
               children: [
                 // Тёмная обводка цифры, как на каплях в игре.
