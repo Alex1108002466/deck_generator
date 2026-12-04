@@ -59,6 +59,12 @@ const String cardImageBase =
 
 String cardImageUrl(CardInfo c) => '$cardImageBase${c.key}.png';
 
+/// Картинки лежат внутри приложения: assets/cards/<ключ>.png, где «-» в ключе
+/// заменён на «_» (например, 'hog-rider' → assets/cards/hog_rider.png).
+/// Если файла нет, берётся картинка из интернета (cardImageUrl).
+String cardAssetPath(CardInfo c) =>
+    'assets/cards/${c.key.replaceAll('-', '_')}.png';
+
 /// Русские названия карт. Ключ — 'ключ-картинки' из списка allCards.
 const Map<String, String> cardNamesRu = {
   'giant': 'Гигант',

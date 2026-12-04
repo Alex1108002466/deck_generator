@@ -1401,22 +1401,21 @@ class _CardTile extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.network(
-                    cardImageUrl(card),
+                  Image.asset(
+                    cardAssetPath(card),
                     fit: BoxFit.contain,
-                    errorBuilder: (context, error, stack) => const Center(
-                      child: Icon(Icons.style, color: Colors.black38, size: 32),
-                    ),
-                    loadingBuilder: (context, child, progress) {
-                      if (progress == null) return child;
-                      return const Center(
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                    // Нет файла в assets — пробуем интернет, затем значок.
+                    errorBuilder: (context, error, stack) => Image.network(
+                      cardImageUrl(card),
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stack) => const Center(
+                        child: Icon(
+                          Icons.style,
+                          color: Colors.black38,
+                          size: 32,
                         ),
-                      );
-                    },
+                      ),
+                    ),
                   ),
                   Positioned(
                     left: 0,
