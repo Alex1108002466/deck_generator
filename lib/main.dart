@@ -1005,7 +1005,6 @@ class _HomePageState extends State<HomePage> {
               Expanded(
                 child: _CardTile(
                   card: _deck[i],
-                  slot: i + 1,
                   onLongPress: () => _replaceInDeck(i),
                 ),
               ),
@@ -1378,9 +1377,8 @@ class _HomePageState extends State<HomePage> {
 
 class _CardTile extends StatelessWidget {
   final CardInfo card;
-  final int slot;
   final VoidCallback? onLongPress;
-  const _CardTile({required this.card, required this.slot, this.onLongPress});
+  const _CardTile({required this.card, this.onLongPress});
 
   @override
   Widget build(BuildContext context) {
@@ -1422,18 +1420,6 @@ class _CardTile extends StatelessWidget {
                     top: 0,
                     child: _ElixirBadge(elixir: card.elixir),
                   ),
-                  Positioned(
-                    right: 2,
-                    bottom: 0,
-                    child: Text(
-                      '$slot',
-                      style: const TextStyle(
-                        color: Colors.black54,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -1462,30 +1448,99 @@ class _CardTile extends StatelessWidget {
   }
 }
 
+/// Капля эликсира, как в игре: розово-фиолетовая капля с тёмным контуром,
+/// бликом и белой цифрой. У карт с переменной ценой (Mirror) вместо цифры «?».
 class _ElixirBadge extends StatelessWidget {
   final int elixir;
   const _ElixirBadge({required this.elixir});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 20,
-      height: 20,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: Color(0xFFB026FF),
-        shape: BoxShape.circle,
-      ),
-      child: Text(
-        elixir > 0 ? '$elixir' : '?',
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-          fontSize: 12,
+    final label = elixir > 0 ? '$elixir' : '?';
+    const base = TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w900,
+      height: 1,
+    );
+    return SizedBox(
+      width: 26,
+      height: 32,
+      child: CustomPaint(
+        painter: _DropPainter(),
+        child: Align(
+          alignment: const Alignment(0, 0.38),
+          child: Stack(
+            children: [
+              // Тёмная обводка цифры, как на каплях в игре.
+              Text(
+                label,
+                style: base.copyWith(
+                  foreground: Paint()
+                    ..style = PaintingStyle.stroke
+                    ..strokeWidth = 3
+                    ..strokeJoin = StrokeJoin.round
+                    ..color = const Color(0xFF3B0764),
+                ),
+              ),
+              Text(label, style: base.copyWith(color: Colors.white)),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Рисует каплю: острый верх и круглый низ.
+class _DropPainter extends CustomPainter {
+  Path _drop(double w, double h) {
+    final r = w / 2;
+    final cx = w / 2;
+    final cy = h - r;
+    return Path()
+      ..moveTo(cx, 0)
+      ..cubicTo(cx + r * 0.15, h * 0.22, w, cy - r * 0.55, w, cy)
+      ..arcToPoint(Offset(0, cy), radius: Radius.circular(r), clockwise: true)
+      ..cubicTo(0, cy - r * 0.55, cx - r * 0.15, h * 0.22, cx, 0)
+      ..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Небольшой отступ, чтобы контур не обрезался по краям.
+    canvas.save();
+    canvas.translate(1, 1);
+    final w = size.width - 2;
+    final h = size.height - 2;
+    final path = _drop(w, h);
+    final rect = Rect.fromLTWH(0, 0, w, h);
+
+    final fill = Paint()
+      ..shader = const RadialGradient(
+        center: Alignment(-0.3, 0.2),
+        radius: 0.95,
+        colors: [Color(0xFFFF8CF5), Color(0xFFD22BE8), Color(0xFF7E1AA8)],
+        stops: [0.0, 0.55, 1.0],
+      ).createShader(rect);
+    canvas.drawPath(path, fill);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0xFF3B0764),
+    );
+    // Блик в левой верхней части круглой части капли.
+    canvas.drawOval(
+      Rect.fromLTWH(w * 0.2, h * 0.45, w * 0.18, h * 0.2),
+      Paint()..color = const Color(0x66FFFFFF),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _CountRow extends StatelessWidget {
